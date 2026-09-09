@@ -24,7 +24,12 @@ Both call the CC backend with a **Bearer token** via a local `callCC()` helper (
 
 ## Conventions / gotchas
 - Browser env vars use `NEXT_PUBLIC_*` (Privy app id, CC API URL, Solana network, Helius key). **`HELIUS_API_KEY` is server-only.**
-- Helius DAS **must** go through `app/api/helius/route.ts` — it allowlists `searchAssets` + `getTokenAccountsByOwner` to prevent quota drain.
+- Helius DAS **must** go through `app/api/helius/route.ts`. It takes an intent
+  (`{action:'ccAssets'|'usdcBalance', wallet, collection?}`) and builds the RPC
+  itself — **never forward client JSON-RPC or `params`**, that is a public quota
+  drain. Guards: base58 wallet check, 1KB body cap, 30 req/min per IP, 10s
+  upstream timeout, 4MB response cap, 15s cache. The rate limit is per instance,
+  so a global budget still needs a shared counter.
 - CC collections are hardcoded Metaplex + Core constants in `app/helius.ts` (`CC_COLLECTIONS`), used to filter `searchAssets`.
 - Shipping address requires **full ISO-3166 country/state names**, not 2-char codes (CC checkout rendering).
 - `next.config.mjs` suppresses Privy v3 peer-dep warnings and `@farcaster/mini-app-solana`.

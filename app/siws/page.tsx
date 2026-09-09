@@ -14,9 +14,6 @@ const defaultPartnerSlug =
 
 const solanaNetwork: 'mainnet' | 'devnet' =
   process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet' ? 'mainnet' : 'devnet';
-const usdcMint =
-  process.env.NEXT_PUBLIC_USDC_MINT ??
-  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
 interface PhantomProvider {
   isPhantom?: boolean;
@@ -96,10 +93,8 @@ async function fetchUsdcBalance(wallet: string): Promise<number> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 'cc-usdc-balance',
-      method: 'getTokenAccountsByOwner',
-      params: [wallet, { mint: usdcMint }, { encoding: 'jsonParsed' }],
+      action: 'usdcBalance',
+      wallet,
     }),
   });
   if (!res.ok) throw new Error(`Helius ${res.status}: ${await res.text()}`);

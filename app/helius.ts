@@ -34,23 +34,14 @@ interface DasSearchResponse {
 }
 
 async function searchAssets(
-  ownerAddress: string,
-  collectionAddress: string,
+  wallet: string,
+  collection: keyof typeof CC_COLLECTIONS,
 ): Promise<DasSearchResponse> {
+  // The route builds the DAS call itself — it will not forward raw JSON-RPC.
   const res = await fetch('/api/helius', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 'cc-partner-test',
-      method: 'searchAssets',
-      params: {
-        ownerAddress,
-        grouping: ['collection', collectionAddress],
-        limit: 1000,
-        page: 1,
-      },
-    }),
+    body: JSON.stringify({ action: 'ccAssets', wallet, collection }),
   });
   if (!res.ok) {
     throw new Error(`Helius ${res.status}: ${await res.text()}`);
@@ -70,8 +61,8 @@ export async function fetchCcAssets(
   ownerAddress: string,
 ): Promise<CcAsset[]> {
   const [metaplex, core] = await Promise.all([
-    searchAssets(ownerAddress, CC_COLLECTIONS.metaplex),
-    searchAssets(ownerAddress, CC_COLLECTIONS.core),
+    searchAssets(ownerAddress, 'metaplex'),
+    searchAssets(ownerAddress, 'core'),
   ]);
 
   const out: CcAsset[] = [];

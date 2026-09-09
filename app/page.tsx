@@ -7,25 +7,13 @@ import { CcAsset, fetchCcAssets } from './helius';
 
 const solanaNetwork: 'mainnet' | 'devnet' =
   process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet' ? 'mainnet' : 'devnet';
-// Mainnet USDC by default; override for devnet test mints if your dev
-// environment doesn't use mainnet USDC.
-const usdcMint =
-  process.env.NEXT_PUBLIC_USDC_MINT ??
-  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-
 async function fetchUsdcBalance(wallet: string): Promise<number> {
   const res = await fetch('/api/helius', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 'cc-usdc-balance',
-      method: 'getTokenAccountsByOwner',
-      params: [
-        wallet,
-        { mint: usdcMint },
-        { encoding: 'jsonParsed' },
-      ],
+      action: 'usdcBalance',
+      wallet,
     }),
   });
   if (!res.ok) throw new Error(`Helius ${res.status}: ${await res.text()}`);
