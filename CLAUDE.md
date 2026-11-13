@@ -3,7 +3,7 @@
 Next.js reference integration showing partners how to authenticate against CollectorCrypt and redeem NFTs. Two independent auth tracks live side by side. Not a production app — a working example.
 
 ## Stack
-Next.js 14 (App Router), React 18, TypeScript 5.5, `@privy-io/react-auth`, `@solana/web3.js` + `@solana/kit`, Helius DAS.
+Next.js 16 (App Router, Turbopack), React 19, TypeScript 7, `@privy-io/react-auth`, `@solana/web3.js` v3 + `@solana/kit` 8, Helius DAS.
 
 ## Two auth tracks (partners pick ONE)
 - **`/` (Privy)** — `app/page.tsx`; Privy identity token; Privy setup in `app/providers.tsx`.
@@ -32,6 +32,7 @@ Both call the CC backend with a **Bearer token** via a local `callCC()` helper (
   so a global budget still needs a shared counter.
 - CC collections are hardcoded Metaplex + Core constants in `app/helius.ts` (`CC_COLLECTIONS`), used to filter `searchAssets`.
 - Shipping address requires **full ISO-3166 country/state names**, not 2-char codes (CC checkout rendering).
-- `next.config.mjs` suppresses Privy v3 peer-dep warnings and `@farcaster/mini-app-solana`.
+- Turbopack builds without the old webpack IgnorePlugin for Privy's optional peers; any `webpack` key in `next.config.mjs` fails the Next 16 build.
+- web3.js v3: legacy `Transaction.serialize()` returns a Promise; `VersionedTransaction.serialize()` stays sync.
 - Layout exports `dynamic` to skip static prerender — placeholder Privy app id breaks build-time init.
 - UI (`Section`/`Row`/`Button`) is inlined per page; no shared component lib, no external state (just `useState`).

@@ -69,9 +69,9 @@ function deserializeUnsignedTx(
   }
 }
 
-function serializeSignedTx(
+async function serializeSignedTx(
   tx: Transaction | VersionedTransaction,
-): Uint8Array {
+): Promise<Uint8Array> {
   // Legacy Transaction.serialize() defaults to `requireAllSignatures: true`
   // which throws when a partner / fee-payer hasn't co-signed yet. Bypass
   // that check — Phantom's user signature is all this leg of the flow has.
@@ -465,7 +465,7 @@ export default function SiwsPage() {
       for (const tx of transactions) {
         const unsigned = deserializeUnsignedTx(tx);
         const signed = await p.signTransaction(unsigned);
-        signedB64.push(bytesToBase64(serializeSignedTx(signed)));
+        signedB64.push(bytesToBase64(await serializeSignedTx(signed)));
       }
       const submitRes = await fetch(
         `${apiUrl}/blockchain/${outboundShipmentId}/burn`,
