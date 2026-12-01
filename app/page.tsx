@@ -85,12 +85,20 @@ async function parseBody(res: Response): Promise<unknown> {
 }
 
 export default function Page() {
+  const { user } = usePrivy();
+  // Keep in-flight responses and prepared transactions with the Privy user
+  // that started them when the browser switches accounts.
+  return <PartnerSession key={user?.id ?? 'signed-out'} />;
+}
+
+function PartnerSession() {
   const { ready, authenticated, user, login, logout } = usePrivy();
   const { identityToken } = useIdentityToken();
   const { wallets: solanaWallets } = useWallets();
   const { signTransaction } = useSignTransaction();
 
   const [ccUser, setCcUser] = useState<CCUser | null>(null);
+  const ccWallet = ccUser?.wallet;
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [result, setResult] = useState<CallResult>({ status: 'idle' });
@@ -118,12 +126,15 @@ export default function Page() {
       try {
         if (!identityToken)
           throw new Error('No Privy identity token yet — log in first');
+        if (!ccWallet)
+          throw new Error('Connect to CollectorCrypt first');
         const res = await fetch(`${apiUrl}${path}`, {
           ...init,
           headers: {
             'Content-Type': 'application/json',
             ...(init?.headers ?? {}),
             Authorization: `Bearer ${identityToken}`,
+            'X-CC-Wallet': ccWallet,
           },
         });
         const body = await parseBody(res);
@@ -141,14 +152,14 @@ export default function Page() {
         return null;
       }
     },
-    [identityToken],
+    [identityToken, ccWallet],
   );
 
   const connect = useCallback(async () => {
     setConnecting(true);
     setConnectError(null);
     try {
-      if (!identityToken) {
+      if (!identityToken || !user?.id) {
         setConnectError('No Privy identity token yet — log in first');
         return;
       }
@@ -164,26 +175,33 @@ export default function Page() {
         );
         return;
       }
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        !('wallet' in body) ||
+        typeof body.wallet !== 'string' ||
+        !body.wallet
+      ) {
+        setConnectError('CollectorCrypt did not return a Solana wallet.');
+        return;
+      }
       setCcUser(body as CCUser);
+    } catch (err) {
+      setConnectError(err instanceof Error ? err.message : String(err));
     } finally {
       setConnecting(false);
     }
-  }, [identityToken]);
+  }, [identityToken, user?.id]);
 
   const loadAssets = useCallback(async () => {
-    const wallet = (
-      user?.linkedAccounts?.find(
-        (a: any) => a.type === 'wallet' && a.chainType === 'solana',
-      ) as { address?: string } | undefined
-    )?.address;
-    if (!wallet) {
-      setAssetsError('No Solana wallet on this Privy session.');
+    if (!ccWallet) {
+      setAssetsError('Connect to CollectorCrypt first.');
       return;
     }
     setAssetsLoading(true);
     setAssetsError(null);
     try {
-      const found = await fetchCcAssets(wallet);
+      const found = await fetchCcAssets(ccWallet);
       setAssets(found);
       setSelectedAssetIds(new Set());
     } catch (err) {
@@ -191,7 +209,7 @@ export default function Page() {
     } finally {
       setAssetsLoading(false);
     }
-  }, [user]);
+  }, [ccWallet]);
 
   const toggleAssetSelected = useCallback((id: string) => {
     setSelectedAssetIds(prev => {
@@ -207,21 +225,16 @@ export default function Page() {
   }, [selectedAssetIds]);
 
   const loadUsdcBalance = useCallback(async () => {
-    const wallet = (
-      user?.linkedAccounts?.find(
-        (a: any) => a.type === 'wallet' && a.chainType === 'solana',
-      ) as { address?: string } | undefined
-    )?.address;
-    if (!wallet) return;
+    if (!ccWallet) return;
     setUsdcError(null);
     try {
-      const balance = await fetchUsdcBalance(wallet);
+      const balance = await fetchUsdcBalance(ccWallet);
       setUsdcBalance(balance);
     } catch (err) {
       setUsdcError(err instanceof Error ? err.message : String(err));
       setUsdcBalance(null);
     }
-  }, [user]);
+  }, [ccWallet]);
 
   const prepareRedemption = useCallback(async () => {
     setPreparedRedemption(null);
@@ -261,7 +274,7 @@ export default function Page() {
   }, [callCC, nftAddressesInput, shippingAddressId]);
 
   const signAndSubmitRedemption = useCallback(async () => {
-    if (!preparedRedemption) return;
+    if (!preparedRedemption || !identityToken || !ccWallet) return;
     const { outboundShipmentId, transactions, evmTransactions } =
       preparedRedemption;
     if (evmTransactions && evmTransactions.length > 0) {
@@ -281,13 +294,13 @@ export default function Page() {
       });
       return;
     }
-    const wallet = solanaWallets?.[0];
+    const wallet = solanaWallets.find(wallet => wallet.address === ccWallet);
     if (!wallet) {
       setResult({
         status: 'error',
         label: 'sign-and-submit',
         message:
-          'No connected Solana wallet on this Privy session. Log out and back in via the embedded wallet flow.',
+          'The CollectorCrypt wallet is not connected in Privy. Reconnect that wallet before signing.',
       });
       return;
     }
@@ -312,6 +325,7 @@ export default function Page() {
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${identityToken}`,
+            'X-CC-Wallet': ccWallet,
           },
           body: JSON.stringify({ transactions: signedB64 }),
         },
@@ -335,6 +349,7 @@ export default function Page() {
       setSigningSubmit(false);
     }
   }, [
+    ccWallet,
     identityToken,
     preparedRedemption,
     signTransaction,
@@ -354,6 +369,14 @@ export default function Page() {
     setCcUser(null);
     setConnectError(null);
     setResult({ status: 'idle' });
+    setAssets(null);
+    setAssetsError(null);
+    setSelectedAssetIds(new Set());
+    setUsdcBalance(null);
+    setUsdcError(null);
+    setPreparedRedemption(null);
+    setNftAddressesInput('');
+    setShippingAddressId('');
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -395,10 +418,6 @@ export default function Page() {
       </Shell>
     );
 
-  const solanaWallet = user?.linkedAccounts?.find(
-    (a: any) => a.type === 'wallet' && a.chainType === 'solana',
-  ) as { address?: string } | undefined;
-
   const userEmail =
     (user?.email as any)?.address ??
     (user?.linkedAccounts?.find(
@@ -435,7 +454,7 @@ export default function Page() {
       >
         <Row label='DID' value={user?.id ?? '—'} />
         <Row label='Email' value={userEmail} />
-        <Row label='Solana wallet' value={solanaWallet?.address ?? '—'} />
+        <Row label='CC Solana wallet' value={ccWallet ?? 'Connect to CC first'} />
         <Row
           label={`USDC balance (${solanaNetwork})`}
           value={

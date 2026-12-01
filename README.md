@@ -40,11 +40,21 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
 [CC backend]
     │ verify signature via https://auth.privy.io/api/v1/apps/{partnerAppId}/jwks.json
     │ check `aud` is registered in CC's PartnerApp table
-    │ extract Solana wallet + email from `linked_accounts`
-    │ findOrCreateByPrivy(privyDid, wallet, email, partnerAppId)
+    │ keep valid Solana wallets with a positive per-wallet `lv`
+    │ prefer the first verified embedded wallet, else the first verified wallet
+    │ findOrCreateByPartnerWallet(wallet, partnerAppId)
     ▼
 [CC user row]  ←─ stamps originPartnerAppId on first sight
 ```
+
+The initial `GET /users/info` lets CC choose the default wallet. This demo
+uses the returned `wallet` for assets, USDC balance, and signer selection,
+and sends it as `X-CC-Wallet` on every subsequent authenticated request,
+including redemption preparation and submission. A partner can select a
+different wallet by sending that header on the initial request too; it must
+exactly match a verified Solana wallet in the token. Blank selectors and
+addresses outside that set are rejected. Partner token emails and DIDs do
+not select or populate the CC user row.
 
 ## Setup
 
@@ -92,8 +102,8 @@ control, or a reserved ngrok domain like `yourname.ngrok.app`.
 
 ## What the page does
 
-- **Section 1 — Partner Privy session**: DID, email, and Solana wallet
-  sourced from your Privy app.
+- **Section 1 — Partner Privy session**: DID and email from your Privy app,
+  plus the Solana wallet selected by CC after connecting.
 - **Section 2 — Identity token**: raw token + decoded claims. Useful to
   inspect what's being sent to CC.
 - **Section 3 — Connect to CollectorCrypt**: `GET /users/info` with the
@@ -119,6 +129,7 @@ physical card to the user's mailing address. Partners drive this with a
 [Partner frontend]
    │ POST /redeem/prepare
    │ Authorization: Bearer <partner identity token>
+   │ X-CC-Wallet: <wallet returned by GET /users/info>
    │ {
    │   "nftAddresses": ["…"],          // canonical chain identifiers
    │   "shippingAddressId": "shippingAddr_…",
@@ -146,6 +157,7 @@ physical card to the user's mailing address. Partners drive this with a
 [Partner frontend]
    │ POST /blockchain/:outboundShipmentId/burn
    │ Authorization: Bearer <partner identity token>
+   │ X-CC-Wallet: <same wallet used for preparation and signing>
    │ {
    │   "transactions": ["<signed base64>", …],
    │   "evmTransactions": [{ chainId, txs: [<signed>] }]
