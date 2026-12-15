@@ -26,14 +26,16 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
   `/cross-app/transact` page for the user's approval. The partner then signs
   the user in with Sign-In-With-Solana through that wallet (or links it to the
   partner user already signed in), so the partner identity token carries the
-  CC wallet with proof of ownership and `GET /users/info` returns the user's
-  CC account.
+  CC wallet with proof of ownership. The page sends that wallet as
+  `X-CC-Wallet` on every CC call, so `GET /users/info` returns the CC wallet's
+  account; without the header CC acts as the first wallet the token proves.
   Privy hosts cross-app pages only for EVM, so CC hosts the Solana pages and
   the wallet points at them with `overrideConnectUrl` / `overrideTransactUrl`;
-  no Privy dashboard setting is needed. Config: `NEXT_PUBLIC_CC_PRIVY_APP_ID`
-  and `NEXT_PUBLIC_CC_SITE_URL` (both default to CC production) and
-  `NEXT_PUBLIC_SOLANA_NETWORK`, which must match the CC environment
-  (production is `mainnet`, dev is `devnet`). Open `/connect-cc?cc=dev` or
+  no Privy dashboard setting is needed. Config: `NEXT_PUBLIC_CC_API_URL`
+  picks the CC environment and its cluster (CC production when unset; an API
+  other than CC dev or production goes by `NEXT_PUBLIC_SOLANA_NETWORK`).
+  `NEXT_PUBLIC_CC_PRIVY_APP_ID` and `NEXT_PUBLIC_CC_SITE_URL` override that
+  environment's app id and site, for a local CC site. Open `/connect-cc?cc=dev` or
   `/connect-cc?cc=prod` to use a whole CC environment (app id, site, API and
   cluster) instead of the env config. The page keeps Privy's hosted
   EVM cross-app link as a separate section; it shares only CC's EVM wallet
@@ -95,7 +97,13 @@ Open `http://localhost:3000` (or your tunnel URL).
   this in its `PartnerApp` table before your tokens are accepted.
 - `NEXT_PUBLIC_CC_API_URL` — CC backend URL. Typically
   `https://staging-api.collectorcrypt.com` for integration testing, or the
-  prod URL when you're live.
+  prod URL when you're live. On `/connect-cc` it also picks the CC
+  environment (see above).
+- `NEXT_PUBLIC_SOLANA_NETWORK` — `mainnet` or `devnet` (default). Sets the
+  cluster for `/` and `/siws`, and for `/connect-cc` when the API is neither
+  CC dev nor production.
+- `NEXT_PUBLIC_CC_PRIVY_APP_ID`, `NEXT_PUBLIC_CC_SITE_URL` — optional
+  `/connect-cc` overrides for a local CC site.
 
 ## Deploying
 

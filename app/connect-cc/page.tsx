@@ -208,6 +208,8 @@ export default function ConnectCcPage() {
   const { address: ccAddress, wallet: ccWallet } = useCcWallet();
 
   const [busy, setBusy] = useState<Busy>(null);
+  // One popup at a time: the requester resolves every pending request with the first reply.
+  const idle = busy === null;
   const [flowError, setFlowError] = useState<string | null>(null);
   const [signResult, setSignResult] = useState<string | null>(null);
   const [result, setResult] = useState<CallResult>({ status: 'idle' });
@@ -418,7 +420,7 @@ export default function ConnectCcPage() {
         title='1. Connect the Collector Crypt wallet'
         right={
           ccAddress ? (
-            <Button variant='secondary' onClick={disconnectCc}>
+            <Button variant='secondary' onClick={disconnectCc} disabled={!idle}>
               {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
             </Button>
           ) : undefined
@@ -432,7 +434,7 @@ export default function ConnectCcPage() {
               Opens Collector Crypt in a popup. The user logs in there and
               approves sharing their wallet address with this site.
             </p>
-            <Button onClick={connectCc}>
+            <Button onClick={connectCc} disabled={!idle}>
               {busy === 'connect'
                 ? 'Waiting for Collector Crypt…'
                 : `Connect ${CC_WALLET_NAME}`}
@@ -461,7 +463,7 @@ export default function ConnectCcPage() {
         />
         {!ccLinked && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-            <Button onClick={signInWithCc} disabled={!ccAddress}>
+            <Button onClick={signInWithCc} disabled={!ccAddress || !idle}>
               {busy === 'siws' && 'Waiting for signature…'}
               {busy !== 'siws' &&
                 (authenticated
@@ -484,10 +486,10 @@ export default function ConnectCcPage() {
 
       <Section title='3. Sign with the CC wallet'>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          <Button onClick={signTestMessage} disabled={!ccAddress}>
+          <Button onClick={signTestMessage} disabled={!ccAddress || !idle}>
             {busy === 'message' ? 'Waiting…' : 'Sign a test message'}
           </Button>
-          <Button onClick={signTestTransaction} disabled={!ccAddress}>
+          <Button onClick={signTestTransaction} disabled={!ccAddress || !idle}>
             {busy === 'transaction'
               ? 'Waiting…'
               : 'Sign a test transaction (not sent)'}
@@ -542,7 +544,7 @@ export default function ConnectCcPage() {
         title='6. EVM global wallet (Privy-hosted pages)'
         right={
           crossApp ? (
-            <Button variant='secondary' onClick={unlinkEvm}>
+            <Button variant='secondary' onClick={unlinkEvm} disabled={!idle}>
               {busy === 'evm-unlink' ? 'Unlinking…' : 'Unlink'}
             </Button>
           ) : undefined
@@ -554,7 +556,11 @@ export default function ConnectCcPage() {
           account, so it does not authenticate a partner user.
         </p>
         {!crossApp && (
-          <Button variant='secondary' onClick={linkEvm} disabled={!authenticated}>
+          <Button
+            variant='secondary'
+            onClick={linkEvm}
+            disabled={!authenticated || !idle}
+          >
             {busy === 'evm-link' ? 'Opening Collector Crypt…' : 'Link CC (EVM)'}
           </Button>
         )}
@@ -577,7 +583,14 @@ export default function ConnectCcPage() {
           {safeStringify(wallets.map(walletSnapshot))}
         </Dump>
         <Dump label='CC wallet accounts (Wallet Standard)'>
-          {safeStringify(ccWallet?.accounts ?? [])}
+          {safeStringify(
+            (ccWallet?.accounts ?? []).map((a) => ({
+              address: a.address,
+              chains: a.chains,
+              features: a.features,
+              publicKeyBytes: a.publicKey.length,
+            })),
+          )}
         </Dump>
         <Dump label='decoded identity token claims'>
           {decodedIdentity ? safeStringify(decodedIdentity) : '(no identity token)'}

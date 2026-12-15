@@ -30,19 +30,25 @@ export type CcEnvironmentName = keyof typeof CC_ENVIRONMENTS;
 
 const trimSlash = (url: string) => url.replace(/\/+$/, '');
 
-// Env config: each unset value falls back to CC production.
-const FROM_ENV: CcEnvironment = {
-  apiUrl: trimSlash(
+// Env config: the preset whose API matches (unset means prod), else the one for NEXT_PUBLIC_SOLANA_NETWORK.
+function envPreset(): CcEnvironment {
+  const api = trimSlash(
     process.env.NEXT_PUBLIC_CC_API_URL || CC_ENVIRONMENTS.prod.apiUrl,
-  ),
-  appId: process.env.NEXT_PUBLIC_CC_PRIVY_APP_ID || CC_ENVIRONMENTS.prod.appId,
-  chain:
-    process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet'
-      ? 'solana:mainnet'
-      : 'solana:devnet',
-  siteUrl: trimSlash(
-    process.env.NEXT_PUBLIC_CC_SITE_URL || CC_ENVIRONMENTS.prod.siteUrl,
-  ),
+  );
+  if (api === CC_ENVIRONMENTS.prod.apiUrl) return CC_ENVIRONMENTS.prod;
+  if (api === CC_ENVIRONMENTS.dev.apiUrl) return CC_ENVIRONMENTS.dev;
+  if (process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet')
+    return CC_ENVIRONMENTS.prod;
+  return CC_ENVIRONMENTS.dev;
+}
+
+const PRESET = envPreset();
+// Site and app id env values override the preset (a local CC site); the chain always comes from it.
+const FROM_ENV: CcEnvironment = {
+  apiUrl: trimSlash(process.env.NEXT_PUBLIC_CC_API_URL || PRESET.apiUrl),
+  appId: process.env.NEXT_PUBLIC_CC_PRIVY_APP_ID || PRESET.appId,
+  chain: PRESET.chain,
+  siteUrl: trimSlash(process.env.NEXT_PUBLIC_CC_SITE_URL || PRESET.siteUrl),
 };
 
 // `?cc=dev` or `?cc=prod` on the page URL picks a whole CC environment over the env config.

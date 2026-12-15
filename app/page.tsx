@@ -3,6 +3,7 @@
 import { useIdentityToken, usePrivy } from '@privy-io/react-auth';
 import { useSignTransaction, useWallets } from '@privy-io/react-auth/solana';
 import { useCallback, useEffect, useState } from 'react';
+import { SOLANA_CHAIN } from './ccWallet';
 import { CcAsset, fetchCcAssets } from './helius';
 
 const solanaNetwork: 'mainnet' | 'devnet' =
@@ -312,7 +313,9 @@ function PartnerSession() {
     try {
       const signedB64: string[] = [];
       for (const tx of transactions) {
+        // The CC global wallet refuses any chain but its own; Privy defaults to mainnet.
         const { signedTransaction } = await signTransaction({
+          chain: SOLANA_CHAIN,
           transaction: base64ToBytes(tx),
           wallet,
         });
