@@ -17,15 +17,27 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
 
 - **`/`** — partner Privy identity token (this page).
 - **`/siws`** — native Sign-In-With-Solana (`window.solana`, no Privy).
-- **`/connect-cc`** — **Connect with Collector Crypt**: Privy global (cross-app)
-  wallets. The user first signs in to the partner app, then links Collector
-  Crypt and approves sharing their wallet. This keeps the partner email login
-  as the primary identity and adds CC as a connected account.
-  CC's embedded wallet then arrives on this session's `cross_app` linked
-  account (`crossApp.embeddedWallets[0].address` — *not* the top-level `wallet`
-  account). Provider app id via `NEXT_PUBLIC_CC_PRIVY_APP_ID` (defaults to CC
-  production). Requires the CC app to have Global Wallets enabled and this
-  partner app authorized as a requester in the Privy dashboard.
+- **`/connect-cc`** — **Connect with Collector Crypt**: the user's Collector
+  Crypt Solana wallet through Privy global wallets. `app/ccWallet.ts`
+  registers CC's wallet with Wallet Standard (`registerPrivyCrossAppWallet`
+  from `@privy-io/cross-app-connect/solana`). Connecting opens CC's
+  `/cross-app/connect` page in a popup, where the user logs in to Collector
+  Crypt and approves sharing their wallet address. Every signature opens CC's
+  `/cross-app/transact` page for the user's approval. The partner then signs
+  the user in with Sign-In-With-Solana through that wallet (or links it to the
+  partner user already signed in), so the partner identity token carries the
+  CC wallet with proof of ownership and `GET /users/info` returns the user's
+  CC account.
+  Privy hosts cross-app pages only for EVM, so CC hosts the Solana pages and
+  the wallet points at them with `overrideConnectUrl` / `overrideTransactUrl`;
+  no Privy dashboard setting is needed. Config: `NEXT_PUBLIC_CC_PRIVY_APP_ID`
+  and `NEXT_PUBLIC_CC_SITE_URL` (both default to CC production) and
+  `NEXT_PUBLIC_SOLANA_NETWORK`, which must match the CC environment
+  (production is `mainnet`, dev is `devnet`). Open `/connect-cc?cc=dev` or
+  `/connect-cc?cc=prod` to use a whole CC environment (app id, site, API and
+  cluster) instead of the env config. The page keeps Privy's hosted
+  EVM cross-app link as a separate section; it shares only CC's EVM wallet
+  and does not authenticate against the CC API.
 
 ## Auth flow at a glance
 

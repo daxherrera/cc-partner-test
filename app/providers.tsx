@@ -4,15 +4,13 @@ import { PrivyProvider } from '@privy-io/react-auth';
 import { toSolanaWalletConnectors } from '@privy-io/react-auth/solana';
 import { createSolanaRpc, createSolanaRpcSubscriptions } from '@solana/kit';
 import { ReactNode } from 'react';
+import { CC_PRIVY_APP_ID, SOLANA_CHAIN, registerCcWallet } from './ccWallet';
 
 const appId = process.env.NEXT_PUBLIC_PARTNER_PRIVY_APP_ID ?? '';
 
-// Collector Crypt's Privy app (the global-wallet provider). Declaring it as a
-// `privy:${appId}` login method registers it as a cross-app provider — without
-// this, loginWithCrossAppAccount never invokes CC's email login and the flow
-// falls through to a blank partner-app embedded wallet.
-const ccProviderAppId =
-  process.env.NEXT_PUBLIC_CC_PRIVY_APP_ID ?? 'cmdgt21w400lgky0mkn069jui';
+// CC's Solana global wallet joins Wallet Standard before Privy mounts, so the
+// login modal lists it next to Phantom and /connect-cc can drive it directly.
+registerCcWallet();
 
 export function Providers({ children }: { children: ReactNode }) {
   if (!appId) {
@@ -49,12 +47,16 @@ export function Providers({ children }: { children: ReactNode }) {
         },
         externalWallets: {
           solana: {
+            // SIWS messages name this cluster; a wallet on another one refuses them.
+            chain: SOLANA_CHAIN,
             connectors: toSolanaWalletConnectors({ shouldAutoConnect: false }),
           },
         },
         loginMethodsAndOrder: {
           primary: [
-            `privy:${ccProviderAppId}`,
+            // Registers CC as an EVM cross-app provider; without it /connect-cc's
+            // linkCrossAppAccount never opens CC's login.
+            `privy:${CC_PRIVY_APP_ID}`,
             'email',
             'google',
             'detected_solana_wallets',
