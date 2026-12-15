@@ -328,20 +328,23 @@ export default function ConnectCcPage() {
       if (subject) await unlinkCrossAppAccount({ subject });
     });
 
+  const ccLinked = linkedCcWallet(user, ccAddress);
+  // Without the selector CC acts as the token's first proved wallet, not this one.
+  const selector = ccLinked && ccAddress ? ccAddress : null;
+
   const callCC = useCallback(
     async (label: string, path: string, init?: RequestInit) => {
       setResult({ status: 'pending', label });
       try {
         if (!identityToken)
           throw new Error('No Privy identity token yet — sign in first');
-        const res = await fetch(`${CC_API_URL}${path}`, {
-          ...init,
-          headers: {
-            'Content-Type': 'application/json',
-            ...(init?.headers ?? {}),
-            Authorization: `Bearer ${identityToken}`,
-          },
-        });
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          ...((init?.headers as Record<string, string> | undefined) ?? {}),
+          Authorization: `Bearer ${identityToken}`,
+        };
+        if (selector) headers['X-CC-Wallet'] = selector;
+        const res = await fetch(`${CC_API_URL}${path}`, { ...init, headers });
         const body = await parseBody(res);
         setResult({
           status: 'done',
@@ -354,11 +357,10 @@ export default function ConnectCcPage() {
         setResult({ status: 'error', label, message: errorText(err) });
       }
     },
-    [identityToken],
+    [identityToken, selector],
   );
 
   const crossApp = findCrossApp(user);
-  const ccLinked = linkedCcWallet(user, ccAddress);
   const decodedIdentity = identityToken ? decodeJwtClaims(identityToken) : null;
 
   if (!ready) return <Shell>Booting Privy…</Shell>;
@@ -503,19 +505,32 @@ export default function ConnectCcPage() {
           <div style={{ color: '#6b7280' }}>Sign in first.</div>
         )}
         {identityToken && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-            <Button onClick={() => callCC('GET /users/info', '/users/info')}>
-              My profile
-            </Button>
-            <Button onClick={() => callCC('GET /users/cards', '/users/cards')}>
-              My cards
-            </Button>
-            <Button
-              onClick={() => callCC('GET /shipping-address', '/shipping-address')}
-            >
-              My shipping addresses
-            </Button>
-          </div>
+          <>
+            <Row
+              label='X-CC-Wallet'
+              value={
+                selector ??
+                'not sent: CC acts as the first wallet this token proves'
+              }
+            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+              <Button onClick={() => callCC('GET /users/info', '/users/info')}>
+                My profile
+              </Button>
+              <Button
+                onClick={() => callCC('GET /users/cards', '/users/cards')}
+              >
+                My cards
+              </Button>
+              <Button
+                onClick={() =>
+                  callCC('GET /shipping-address', '/shipping-address')
+                }
+              >
+                My shipping addresses
+              </Button>
+            </div>
+          </>
         )}
       </Section>
 
