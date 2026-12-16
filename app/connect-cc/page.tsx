@@ -447,7 +447,11 @@ export default function ConnectCcPage() {
         title='2. Partner session'
         right={
           authenticated ? (
-            <Button variant='secondary' onClick={() => logout()}>
+            <Button
+              variant='secondary'
+              onClick={() => logout()}
+              disabled={!idle}
+            >
               Log out
             </Button>
           ) : undefined
@@ -471,7 +475,7 @@ export default function ConnectCcPage() {
                   : 'Sign in with the CC wallet')}
             </Button>
             {!authenticated && (
-              <Button variant='secondary' onClick={login}>
+              <Button variant='secondary' onClick={login} disabled={!idle}>
                 Sign in to the partner app (email / Google)
               </Button>
             )}

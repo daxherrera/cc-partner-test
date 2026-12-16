@@ -95,15 +95,20 @@ Open `http://localhost:3000` (or your tunnel URL).
 
 - `NEXT_PUBLIC_PARTNER_PRIVY_APP_ID` — your Privy app ID. CC must register
   this in its `PartnerApp` table before your tokens are accepted.
-- `NEXT_PUBLIC_CC_API_URL` — CC backend URL. Typically
-  `https://staging-api.collectorcrypt.com` for integration testing, or the
-  prod URL when you're live. On `/connect-cc` it also picks the CC
-  environment (see above).
+- `NEXT_PUBLIC_CC_API_URL` — CC backend URL:
+  `https://dev-api.collectorcrypt.com` for integration testing, or
+  `https://api.collectorcrypt.com` when you're live. It also picks the CC
+  environment, whose cluster Privy signing uses on `/` and `/connect-cc`
+  (see above). Set it: when unset, `/` and `/siws` call dev-api while
+  `/connect-cc` and Privy signing use CC production (mainnet).
 - `NEXT_PUBLIC_SOLANA_NETWORK` — `mainnet` or `devnet` (default). Sets the
-  cluster for `/` and `/siws`, and for `/connect-cc` when the API is neither
-  CC dev nor production.
+  Helius cluster (NFT list, USDC balance) for `/` and `/siws`, and picks the
+  CC environment when `NEXT_PUBLIC_CC_API_URL` is neither CC dev nor
+  production.
 - `NEXT_PUBLIC_CC_PRIVY_APP_ID`, `NEXT_PUBLIC_CC_SITE_URL` — optional
-  `/connect-cc` overrides for a local CC site.
+  overrides of the CC wallet's app id and site, for a local CC site. They
+  apply on every page, because the wallet is registered for all pages;
+  `?cc=` ignores them.
 
 ## Deploying
 
