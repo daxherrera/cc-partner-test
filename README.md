@@ -32,10 +32,11 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
   changes clear the results and cancel pending reads.
   Privy hosts cross-app pages only for EVM, so CC hosts the Solana pages and
   the wallet points at them with `overrideConnectUrl` / `overrideTransactUrl`;
-  no Privy dashboard setting is needed. CC's pages serve only sites CC has
-  listed: the page's host (https, no port) must be on your PartnerApp's SIWS
-  domain list, otherwise the popup answers that the site is not a Collector
-  Crypt partner. `NEXT_PUBLIC_CC_API_URL` picks the CC environment and
+  no additional Privy dashboard setting is needed for the popup. CC enables
+  the popup separately for each participating SIWS partner. Your site must
+  use HTTPS on the default port and its hostname must match that partner's
+  SIWS domain list. The CC site and API must also have the feature enabled.
+  `NEXT_PUBLIC_CC_API_URL` picks the CC environment and
   cluster. The default is CC dev.
   `NEXT_PUBLIC_CC_PRIVY_APP_ID` and `NEXT_PUBLIC_CC_SITE_URL` override that
   environment's app id and site, for a local CC site. Open `/connect-cc?cc=dev` or
@@ -257,11 +258,11 @@ Send CC the following:
 2. The origins your users will hit CC from (e.g.
    `https://app.your-domain.com`) — used for CORS
 3. A short name for the integration (shown in CC admin tooling)
-4. For Connect with Collector Crypt (`/connect-cc`): every hostname your app
-   runs on, staging hosts included (e.g. `app.your-domain.com`). CC adds them
-   to your PartnerApp's SIWS domain list; CC's wallet popup refuses any other
-   site, `localhost` included.
+4. If you want Connect with Collector Crypt (`/connect-cc`), request popup
+   access and provide the hostnames for each environment.
 
-CC creates a `PartnerApp` row from that. As soon as it's `enabled: true`,
-your identity tokens verify and your origins pass CORS — no CC code deploy
-required.
+An enabled Privy registration lets CC verify your identity tokens and accept
+requests from the registered origins. The optional Solana wallet popup
+defaults to off. CC turns it on for the selected SIWS partner record in each
+environment. The setting covers all sign-in domains on that record. Turning
+it off leaves ordinary partner login and wallet sign-in available.
