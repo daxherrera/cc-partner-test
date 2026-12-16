@@ -31,7 +31,10 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
   account; without the header CC acts as the first wallet the token proves.
   Privy hosts cross-app pages only for EVM, so CC hosts the Solana pages and
   the wallet points at them with `overrideConnectUrl` / `overrideTransactUrl`;
-  no Privy dashboard setting is needed. Config: `NEXT_PUBLIC_CC_API_URL`
+  no Privy dashboard setting is needed. CC's pages serve only sites CC has
+  listed: the page's host (https, no port) must be on your PartnerApp's SIWS
+  domain list, otherwise the popup answers that the site is not a Collector
+  Crypt partner. Config: `NEXT_PUBLIC_CC_API_URL`
   picks the CC environment and its cluster (CC production when unset; an API
   other than CC dev or production goes by `NEXT_PUBLIC_SOLANA_NETWORK`).
   `NEXT_PUBLIC_CC_PRIVY_APP_ID` and `NEXT_PUBLIC_CC_SITE_URL` override that
@@ -228,6 +231,10 @@ Send CC the following:
 2. The origins your users will hit CC from (e.g.
    `https://app.your-domain.com`) — used for CORS
 3. A short name for the integration (shown in CC admin tooling)
+4. For Connect with Collector Crypt (`/connect-cc`): every hostname your app
+   runs on, staging hosts included (e.g. `app.your-domain.com`). CC adds them
+   to your PartnerApp's SIWS domain list; CC's wallet popup refuses any other
+   site, `localhost` included.
 
 CC creates a `PartnerApp` row from that. As soon as it's `enabled: true`,
 your identity tokens verify and your origins pass CORS — no CC code deploy
