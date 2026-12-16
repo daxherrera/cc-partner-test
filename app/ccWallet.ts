@@ -2,71 +2,13 @@ import {
   type PrivyCrossAppSolanaWallet,
   registerPrivyCrossAppWallet,
 } from '@privy-io/cross-app-connect/solana';
-
-type CcEnvironment = {
-  apiUrl: string;
-  appId: string;
-  chain: 'solana:devnet' | 'solana:mainnet';
-  siteUrl: string;
-};
-
-// Coherent CC environments: each CC site signs only on its own cluster.
-const CC_ENVIRONMENTS = {
-  dev: {
-    apiUrl: 'https://dev-api.collectorcrypt.com',
-    appId: 'cmcwv1wi201tnjm0mmexyzxyi',
-    chain: 'solana:devnet',
-    siteUrl: 'https://dev.collectorcrypt.com',
-  },
-  prod: {
-    apiUrl: 'https://api.collectorcrypt.com',
-    appId: 'cmdgt21w400lgky0mkn069jui',
-    chain: 'solana:mainnet',
-    siteUrl: 'https://collectorcrypt.com',
-  },
-} satisfies Record<string, CcEnvironment>;
-
-export type CcEnvironmentName = keyof typeof CC_ENVIRONMENTS;
-
-const trimSlash = (url: string) => url.replace(/\/+$/, '');
-
-// Env config: the preset whose API matches (unset means prod), else the one for NEXT_PUBLIC_SOLANA_NETWORK.
-function envPreset(): CcEnvironment {
-  const api = trimSlash(
-    process.env.NEXT_PUBLIC_CC_API_URL || CC_ENVIRONMENTS.prod.apiUrl,
-  );
-  if (api === CC_ENVIRONMENTS.prod.apiUrl) return CC_ENVIRONMENTS.prod;
-  if (api === CC_ENVIRONMENTS.dev.apiUrl) return CC_ENVIRONMENTS.dev;
-  if (process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet')
-    return CC_ENVIRONMENTS.prod;
-  return CC_ENVIRONMENTS.dev;
-}
-
-const PRESET = envPreset();
-// Site and app id env values override the preset (a local CC site); the chain always comes from it.
-const FROM_ENV: CcEnvironment = {
-  apiUrl: trimSlash(process.env.NEXT_PUBLIC_CC_API_URL || PRESET.apiUrl),
-  appId: process.env.NEXT_PUBLIC_CC_PRIVY_APP_ID || PRESET.appId,
-  chain: PRESET.chain,
-  siteUrl: trimSlash(process.env.NEXT_PUBLIC_CC_SITE_URL || PRESET.siteUrl),
-};
-
-// `?cc=dev` or `?cc=prod` on the page URL picks a whole CC environment over the env config.
-export const CC_ENV_PARAM = 'cc';
-
-function pickEnvironment(): CcEnvironmentName | null {
-  if (typeof window === 'undefined') return null;
-  const pick = new URLSearchParams(window.location.search).get(CC_ENV_PARAM);
-  return pick === 'dev' || pick === 'prod' ? pick : null;
-}
-
-export const CC_ENV_NAME = pickEnvironment();
-const CC = CC_ENV_NAME ? CC_ENVIRONMENTS[CC_ENV_NAME] : FROM_ENV;
+import { WALLET_CC as CC } from './ccEnvironment';
+export { CC_ENV_NAME, CC_ENV_PARAM } from './ccEnvironment';
 
 export const CC_PRIVY_APP_ID = CC.appId;
 export const CC_API_URL = CC.apiUrl;
 export const CC_SITE_URL = CC.siteUrl;
-export const SOLANA_CHAIN = CC.chain;
+export const SOLANA_CHAIN = `solana:${CC.network}` as const;
 // Privy hosts only EVM cross-app pages, so CC serves the Solana ones on its own site.
 export const CC_CONNECT_URL = `${CC_SITE_URL}/cross-app/connect`;
 export const CC_TRANSACT_URL = `${CC_SITE_URL}/cross-app/transact`;

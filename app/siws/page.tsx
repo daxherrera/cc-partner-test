@@ -3,17 +3,13 @@
 import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { useCallback, useEffect, useState } from 'react';
+import { CONFIGURED_CC } from '../ccEnvironment';
 import { CcAsset, fetchCcAssets } from '../helius';
 
-const apiUrl = (
-  process.env.NEXT_PUBLIC_CC_API_URL || 'https://dev-api.collectorcrypt.com'
-).replace(/\/+$/, '');
+const { apiUrl, network: solanaNetwork } = CONFIGURED_CC;
 
 const defaultPartnerSlug =
   process.env.NEXT_PUBLIC_CC_SIWS_PARTNER_SLUG || 'cc-partner-test';
-
-const solanaNetwork: 'mainnet' | 'devnet' =
-  process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet' ? 'mainnet' : 'devnet';
 
 interface PhantomProvider {
   isPhantom?: boolean;

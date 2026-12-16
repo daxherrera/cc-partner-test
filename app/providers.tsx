@@ -64,6 +64,12 @@ export function Providers({ children }: { children: ReactNode }) {
         },
         solana: {
           rpcs: {
+            'solana:devnet': {
+              rpc: createSolanaRpc('https://api.devnet.solana.com'),
+              rpcSubscriptions: createSolanaRpcSubscriptions(
+                'wss://api.devnet.solana.com',
+              ),
+            },
             'solana:mainnet': {
               rpc: createSolanaRpc('https://api.mainnet-beta.solana.com'),
               rpcSubscriptions: createSolanaRpcSubscriptions(

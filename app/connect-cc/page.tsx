@@ -7,6 +7,7 @@ import {
   useLinkWithSiws,
   useLoginWithSiws,
   usePrivy,
+  useUnlinkWallet,
 } from '@privy-io/react-auth';
 import { useWallets } from '@privy-io/react-auth/solana';
 import { blockhash } from '@solana/kit';
@@ -16,19 +17,26 @@ import {
   TransactionMessage,
   VersionedTransaction,
 } from '@solana/web3.js';
-import bs58 from 'bs58';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CC_API_URL,
   CC_CONNECT_URL,
   CC_ENV_NAME,
   CC_ENV_PARAM,
   CC_PRIVY_APP_ID,
+  CC_SITE_URL,
   CC_TRANSACT_URL,
   CC_WALLET_NAME,
   SOLANA_CHAIN,
   registerCcWallet,
 } from '../ccWallet';
+import {
+  type CallResult,
+  createCcReader,
+  currentIdentity,
+  linkedCcWallet,
+} from './partnerApi';
+import { withSignInContext } from './signInContext';
 
 const MEMO_PROGRAM = new PublicKey(
   'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
@@ -48,17 +56,11 @@ type CrossAppLinkedAccount = {
 type AnyUser = ReturnType<typeof usePrivy>['user'];
 
 function findCrossApp(user: AnyUser): CrossAppLinkedAccount | undefined {
-  return user?.linkedAccounts?.find(a => a.type === 'cross_app') as
+  return user?.linkedAccounts?.find(
+    a => a.type === 'cross_app' && a.providerApp?.id === CC_PRIVY_APP_ID,
+  ) as
     | CrossAppLinkedAccount
     | undefined;
-}
-
-// The partner user's own proof of the CC wallet: a SIWS-linked wallet account.
-function linkedCcWallet(user: AnyUser, address: string | null) {
-  if (!address) return undefined;
-  return user?.linkedAccounts?.find(
-    a => a.type === 'wallet' && a.address === address,
-  );
 }
 
 function partnerUserLabel(user: AnyUser): string {
@@ -72,48 +74,16 @@ function linkStatus(address: string | null, linked: boolean): string {
   return linked ? 'yes (SIWS proof on this partner user)' : 'no';
 }
 
-type CallResult =
-  | { status: 'idle' }
-  | { status: 'pending'; label: string }
-  | {
-      status: 'done';
-      label: string;
-      httpStatus: number;
-      ok: boolean;
-      body: unknown;
-    }
-  | { status: 'error'; label: string; message: string };
-
 type Busy =
   | 'connect'
   | 'disconnect'
+  | 'logout'
+  | 'unlink'
   | 'siws'
-  | 'message'
   | 'transaction'
   | 'evm-link'
   | 'evm-unlink'
   | null;
-
-function decodeJwtClaims(token: string): Record<string, unknown> | null {
-  try {
-    const [, payload] = token.split('.');
-    if (!payload) return null;
-    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-    return JSON.parse(atob(padded));
-  } catch {
-    return null;
-  }
-}
-
-async function parseBody(res: Response): Promise<unknown> {
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -197,7 +167,11 @@ function useCcWallet() {
 }
 
 export default function ConnectCcPage() {
-  const { ready, authenticated, user, login, logout } = usePrivy();
+  const {
+    ready, authenticated, isModalOpen, login, logout, linkEmail, user: privyUser,
+  } = usePrivy();
+  const user = authenticated ? privyUser : null;
+  const { unlink } = useUnlinkWallet();
   const { linkCrossAppAccount, unlinkCrossAppAccount } = useCrossAppAccounts();
   const { generateSiwsMessage: generateLoginMessage, loginWithSiws } =
     useLoginWithSiws();
@@ -207,28 +181,51 @@ export default function ConnectCcPage() {
   const { wallets } = useWallets();
   const { address: ccAddress, wallet: ccWallet } = useCcWallet();
 
+  const selector = linkedCcWallet(user, ccAddress);
+  const identity = currentIdentity(user, identityToken);
   const [busy, setBusy] = useState<Busy>(null);
-  // One popup at a time: the requester resolves every pending request with the first reply.
-  const idle = busy === null;
   const [flowError, setFlowError] = useState<string | null>(null);
   const [signResult, setSignResult] = useState<string | null>(null);
-  const [result, setResult] = useState<CallResult>({ status: 'idle' });
 
-  const run = useCallback(
-    async (step: Exclude<Busy, null>, action: () => Promise<void>) => {
-      setBusy(step);
-      setFlowError(null);
-      try {
-        await action();
-      } catch (err) {
-        console.error(`[connect-cc] ${step} failed:`, err);
-        setFlowError(errorText(err));
-      } finally {
-        setBusy(null);
+  // One request per popup. Privy's requester resolves every pending request
+  // with the first reply, so block duplicate clicks even before React paints.
+  const running = useRef(false);
+  const idle = !busy && !isModalOpen;
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    setSignResult(null);
+    setFlowError(null);
+    return () => {
+      generation.current++;
+    };
+  }, [user?.id, ccAddress, selector]);
+
+  async function run(
+    step: Exclude<Busy, null>,
+    action: (checkCurrent: () => void) => Promise<void>,
+  ) {
+    if (running.current || !idle) return;
+    running.current = true;
+    setBusy(step);
+    setFlowError(null);
+    const start = generation.current;
+    const checkCurrent = () => {
+      if (
+        start !== generation.current ||
+        ccWallet?.accounts[0]?.address !== ccAddress
+      ) {
+        throw new Error('The partner user or wallet changed. Start again.');
       }
-    },
-    [],
-  );
+    };
+    try {
+      await action(checkCurrent);
+    } catch (err) {
+      if (start === generation.current) setFlowError(errorText(err));
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  }
 
   // Opens CC's connect page in a popup; CC approves and lends its address.
   const connectCc = () =>
@@ -243,48 +240,63 @@ export default function ConnectCcPage() {
       setSignResult(null);
     });
 
+  const canUnlink = user?.linkedAccounts.some(
+    a =>
+      a.type === 'email' ||
+      a.type === 'google_oauth' ||
+      (a.type === 'wallet' &&
+        a.chainType === 'solana' &&
+        a.address !== selector &&
+        a.connectorType !== 'embedded' &&
+        a.walletClientType !== 'privy' &&
+        a.walletClientType !== 'privy-v2'),
+  );
+
+  const unlinkCc = () => {
+    if (!selector || !canUnlink || !user) return;
+    const confirmed = window.confirm(
+      `Remove ${selector} as a login for ${partnerUserLabel(user)}?\n` +
+        'This removes the Solana link on the partner account. Existing tokens may remain valid until expiry.',
+    );
+    if (!confirmed) return;
+    void run('unlink', async checkCurrent => {
+      checkCurrent();
+      await unlink({ address: selector });
+    });
+  };
+
   // SIWS through CC's transact page: logs in, or links to the current partner
   // user, so the partner identity token carries the CC wallet with a proof.
   const signInWithCc = () =>
-    run('siws', async () => {
+    run('siws', async checkCurrent => {
       const account = ccWallet?.accounts[0];
       if (!ccWallet || !account) throw new Error('Connect Collector Crypt first');
+      if (authenticated && !user) throw new Error('Waiting for the partner account.');
+      checkCurrent();
       const generate = authenticated ? generateLinkMessage : generateLoginMessage;
       const message = await generate({
         address: account.address,
         chain: SOLANA_CHAIN,
       });
-      const [signed] = await ccWallet.features['solana:signMessage'].signMessage({
-        account,
-        message: new TextEncoder().encode(message),
-      });
+      checkCurrent();
+      const [signed] = await withSignInContext(
+        CC_SITE_URL,
+        message,
+        user?.id,
+        () => ccWallet.features['solana:signMessage'].signMessage({
+          account,
+          message: new TextEncoder().encode(message),
+        }),
+      );
+      checkCurrent();
       const signature = bytesToBase64(signed.signature);
       if (authenticated) await linkWithSiws({ message, signature });
       else await loginWithSiws({ message, signature });
     });
 
-  const signTestMessage = () =>
-    run('message', async () => {
-      const account = ccWallet?.accounts[0];
-      if (!ccWallet || !account) throw new Error('Connect Collector Crypt first');
-      const text = `Collector Crypt partner test\n${new Date().toISOString()}`;
-      const bytes = new TextEncoder().encode(text);
-      const [signed] = await ccWallet.features['solana:signMessage'].signMessage({
-        account,
-        message: bytes,
-      });
-      const valid = await verifyEd25519(
-        account.publicKey as Uint8Array,
-        signed.signature,
-        bytes,
-      );
-      setSignResult(
-        `Message:\n${text}\n\nSignature (base58): ${bs58.encode(signed.signature)}\nVerifies against ${account.address}: ${valid}`,
-      );
-    });
-
   const signTestTransaction = () =>
-    run('transaction', async () => {
+    run('transaction', async checkCurrent => {
+      checkCurrent();
       const account = ccWallet?.accounts[0];
       if (!ccWallet || !account) throw new Error('Connect Collector Crypt first');
       const payer = new PublicKey(account.address);
@@ -301,6 +313,7 @@ export default function ConnectCcPage() {
           recentBlockhash: UNSENT_BLOCKHASH,
         }).compileToV0Message(),
       );
+      const expected = tx.message.serialize();
       const [signed] = await ccWallet.features[
         'solana:signTransaction'
       ].signTransaction({
@@ -309,11 +322,19 @@ export default function ConnectCcPage() {
         transaction: tx.serialize(),
       });
       const returned = VersionedTransaction.deserialize(signed.signedTransaction);
+      const actual = returned.message.serialize();
+      if (
+        actual.length !== expected.length ||
+        !expected.every((byte, index) => byte === actual[index])
+      ) {
+        throw new Error('The returned message does not match the requested memo.');
+      }
       const valid = await verifyEd25519(
         account.publicKey as Uint8Array,
         returned.signatures[0],
-        returned.message.serialize(),
+        expected,
       );
+      checkCurrent();
       setSignResult(
         `Signed memo transaction (not sent), base64:\n${bytesToBase64(signed.signedTransaction)}\n\nFee-payer signature verifies against ${account.address}: ${valid}`,
       );
@@ -330,40 +351,8 @@ export default function ConnectCcPage() {
       if (subject) await unlinkCrossAppAccount({ subject });
     });
 
-  const ccLinked = linkedCcWallet(user, ccAddress);
-  // Without the selector CC acts as the token's first proved wallet, not this one.
-  const selector = ccLinked && ccAddress ? ccAddress : null;
-
-  const callCC = useCallback(
-    async (label: string, path: string, init?: RequestInit) => {
-      setResult({ status: 'pending', label });
-      try {
-        if (!identityToken)
-          throw new Error('No Privy identity token yet — sign in first');
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          ...((init?.headers as Record<string, string> | undefined) ?? {}),
-          Authorization: `Bearer ${identityToken}`,
-        };
-        if (selector) headers['X-CC-Wallet'] = selector;
-        const res = await fetch(`${CC_API_URL}${path}`, { ...init, headers });
-        const body = await parseBody(res);
-        setResult({
-          status: 'done',
-          label,
-          httpStatus: res.status,
-          ok: res.ok,
-          body,
-        });
-      } catch (err) {
-        setResult({ status: 'error', label, message: errorText(err) });
-      }
-    },
-    [identityToken, selector],
-  );
-
   const crossApp = findCrossApp(user);
-  const decodedIdentity = identityToken ? decodeJwtClaims(identityToken) : null;
+  const changingAccount = busy === 'disconnect' || busy === 'logout' || busy === 'unlink';
 
   if (!ready) return <Shell>Booting Privy…</Shell>;
 
@@ -373,8 +362,8 @@ export default function ConnectCcPage() {
       <p style={{ color: '#9ca3af' }}>
         Sign in with a user&apos;s <strong>Collector Crypt Solana wallet</strong>{' '}
         through Privy global wallets. Collector Crypt hosts the approval pages;
-        each connection and each signature opens a Collector Crypt popup that
-        the user approves.
+        each connection and signature needs approval. Collector Crypt may
+        decline unsupported signing requests.
       </p>
       <p style={{ color: '#9ca3af' }}>
         <a href='/' style={{ color: '#a5f3fc' }}>
@@ -449,7 +438,7 @@ export default function ConnectCcPage() {
           authenticated ? (
             <Button
               variant='secondary'
-              onClick={() => logout()}
+              onClick={() => run('logout', () => logout())}
               disabled={!idle}
             >
               Log out
@@ -459,13 +448,46 @@ export default function ConnectCcPage() {
       >
         <Row
           label='Partner user'
-          value={partnerUserLabel(authenticated ? user : null)}
+          value={partnerUserLabel(user)}
         />
         <Row
           label='CC wallet linked'
-          value={linkStatus(ccAddress, !!ccLinked)}
+          value={linkStatus(ccAddress, !!selector)}
         />
-        {!ccLinked && (
+        <p style={{ color: '#cbd5e1', marginTop: 10 }}>
+          Signing in or linking adds this Solana wallet to the partner account.
+          The partner can use the verified address to access CC data, including
+          shipping addresses, without another wallet signature. Disconnecting
+          closes the wallet connection. Logging out ends this partner session.
+          Both leave the account link in place.
+        </p>
+        <p style={{ color: '#cbd5e1' }}>
+          In Collector Crypt, open <strong>Settings → Wallet → Partner access</strong>{' '}
+          to block this partner’s Privy API requests. This control is separate
+          from disconnecting or unlinking. It does not stop native SIWS sessions
+          or cancel transactions you already signed.
+        </p>
+        {selector && (
+          <>
+            <Button variant='secondary' onClick={unlinkCc} disabled={!idle || !canUnlink}>
+              {busy === 'unlink' ? 'Unlinking…' : 'Unlink Solana wallet from partner'}
+            </Button>
+            {!canUnlink && (
+              <p>
+                Keep another way to sign in before unlinking.{' '}
+                <Button variant='secondary' onClick={() => linkEmail()} disabled={!idle}>
+                  Link partner email
+                </Button>
+              </p>
+            )}
+            <p style={{ color: '#9ca3af' }}>
+              Unlinking removes this login from your partner account. Previously
+              issued tokens may still work until they expire. Disconnect separately
+              to close the wallet connection.
+            </p>
+          </>
+        )}
+        {!selector && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
             <Button onClick={signInWithCc} disabled={!ccAddress || !idle}>
               {busy === 'siws' && 'Waiting for signature…'}
@@ -481,22 +503,24 @@ export default function ConnectCcPage() {
             )}
           </div>
         )}
-        {!ccAddress && !ccLinked && (
+        {!ccAddress && !selector && (
           <div style={{ color: '#6b7280', fontSize: 13, marginTop: 8 }}>
-            Connect the Collector Crypt wallet first.
+            Connect the Collector Crypt wallet to check or remove its partner link.
           </div>
         )}
       </Section>
 
-      <Section title='3. Sign with the CC wallet'>
+      <Section title='3. Sign an unsent test memo'>
+        <p style={{ color: '#9ca3af', marginTop: 0 }}>
+          The CC Solana popup supports address sharing, sign-in or linking,
+          and signing this fixed test memo. Redemption requires a separate
+          supported wallet.
+        </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          <Button onClick={signTestMessage} disabled={!ccAddress || !idle}>
-            {busy === 'message' ? 'Waiting…' : 'Sign a test message'}
-          </Button>
           <Button onClick={signTestTransaction} disabled={!ccAddress || !idle}>
             {busy === 'transaction'
               ? 'Waiting…'
-              : 'Sign a test transaction (not sent)'}
+              : 'Sign test memo (never sent)'}
           </Button>
         </div>
         {signResult && <pre style={{ ...preStyle, marginTop: 12 }}>{signResult}</pre>}
@@ -506,43 +530,19 @@ export default function ConnectCcPage() {
         <div style={{ color: '#f87171', marginBottom: 16 }}>{flowError}</div>
       )}
 
-      <Section title='4. Call Collector Crypt API'>
-        {!identityToken && (
-          <div style={{ color: '#6b7280' }}>Sign in first.</div>
-        )}
-        {identityToken && (
-          <>
-            <Row
-              label='X-CC-Wallet'
-              value={
-                selector ??
-                'not sent: CC acts as the first wallet this token proves'
-              }
-            />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-              <Button onClick={() => callCC('GET /users/info', '/users/info')}>
-                My profile
-              </Button>
-              <Button
-                onClick={() => callCC('GET /users/cards', '/users/cards')}
-              >
-                My cards
-              </Button>
-              <Button
-                onClick={() =>
-                  callCC('GET /shipping-address', '/shipping-address')
-                }
-              >
-                My shipping addresses
-              </Button>
-            </div>
-          </>
-        )}
-      </Section>
-
-      <Section title='5. Result'>
-        <ResultView result={result} />
-      </Section>
+      {user && selector && identity && !changingAccount ? (
+        <CcApiPanel
+          key={`${user.id}:${selector}`}
+          selector={selector}
+          token={identity.token}
+        />
+      ) : (
+        <Section title='4. Call Collector Crypt API'>
+          {selector
+            ? 'Waiting for the current partner session.'
+            : 'Connect and sign in or link the same CC wallet to make API calls.'}
+        </Section>
+      )}
 
       <Section
         title='6. EVM global wallet (Privy-hosted pages)'
@@ -597,10 +597,35 @@ export default function ConnectCcPage() {
           )}
         </Dump>
         <Dump label='decoded identity token claims'>
-          {decodedIdentity ? safeStringify(decodedIdentity) : '(no identity token)'}
+          {identity ? safeStringify(identity.claims) : '(no current identity token)'}
         </Dump>
       </Section>
     </Shell>
+  );
+}
+
+// Remount on every user, wallet or link change so old data cannot follow
+// a different account, even if a response finishes after disconnect.
+function CcApiPanel({ selector, token }: { selector: string; token: string }) {
+  const [result, setResult] = useState<CallResult>({ status: 'idle' });
+  const [reader] = useState(() => createCcReader(CC_API_URL, selector, setResult));
+  useLayoutEffect(() => reader.cancel, [reader]);
+  return (
+    <>
+      <Section title='4. Call Collector Crypt API'>
+        <Row label='X-CC-Wallet' value={selector} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          <Button onClick={() => reader.load('/users/info', token)}>My profile</Button>
+          <Button onClick={() => reader.load('/users/cards', token)}>My cards</Button>
+          <Button onClick={() => reader.load('/shipping-address', token)}>
+            My shipping addresses
+          </Button>
+        </div>
+      </Section>
+      <Section title='5. Result'>
+        <ResultView result={result} />
+      </Section>
+    </>
   );
 }
 

@@ -4,10 +4,11 @@ import { useIdentityToken, usePrivy } from '@privy-io/react-auth';
 import { useSignTransaction, useWallets } from '@privy-io/react-auth/solana';
 import { useCallback, useEffect, useState } from 'react';
 import { SOLANA_CHAIN } from './ccWallet';
+import { CONFIGURED_CC } from './ccEnvironment';
 import { CcAsset, fetchCcAssets } from './helius';
 
-const solanaNetwork: 'mainnet' | 'devnet' =
-  process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet' ? 'mainnet' : 'devnet';
+const { apiUrl, network: solanaNetwork } = CONFIGURED_CC;
+
 async function fetchUsdcBalance(wallet: string): Promise<number> {
   const res = await fetch('/api/helius', {
     method: 'POST',
@@ -39,10 +40,6 @@ function bytesToBase64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
   return btoa(s);
 }
-
-const apiUrl = (
-  process.env.NEXT_PUBLIC_CC_API_URL || 'https://dev-api.collectorcrypt.com'
-).replace(/\/+$/, '');
 
 type CCUser = {
   id?: string;
@@ -313,7 +310,7 @@ function PartnerSession() {
     try {
       const signedB64: string[] = [];
       for (const tx of transactions) {
-        // The CC global wallet refuses any chain but its own; Privy defaults to mainnet.
+        // Privy defaults to mainnet. Use the same chain as the selected API.
         const { signedTransaction } = await signTransaction({
           chain: SOLANA_CHAIN,
           transaction: base64ToBytes(tx),
@@ -414,7 +411,7 @@ function PartnerSession() {
         </p>
         <p style={{ color: '#9ca3af' }}>
           <a href='/connect-cc' style={{ color: '#a5f3fc' }}>
-            → Connect with Collector Crypt (global wallet — sign in with email)
+            → Connect with Collector Crypt (Solana global wallet)
           </a>
         </p>
         <Button onClick={login}>Log in with Partner Privy</Button>
@@ -443,7 +440,7 @@ function PartnerSession() {
       </p>
       <p style={{ color: '#9ca3af' }}>
         <a href='/connect-cc' style={{ color: '#a5f3fc' }}>
-          → Connect with Collector Crypt (global wallet — sign in with email)
+          → Connect with Collector Crypt (Solana global wallet)
         </a>
       </p>
 
@@ -652,6 +649,10 @@ function PartnerSession() {
         )}
         {ccUser && (
           <>
+            <p style={{ color: '#9ca3af', marginTop: 0 }}>
+              Use a supported partner wallet to redeem cards. The Collector Crypt
+              global wallet only signs the demo memo and sign-in requests.
+            </p>
             <p style={{ color: '#9ca3af', marginTop: 0 }}>
               Two endpoints back this flow:{' '}
               <code>POST /redeem/estimate</code> is a pure-read cost preview

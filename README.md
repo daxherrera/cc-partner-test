@@ -26,17 +26,17 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
   `/cross-app/transact` page for the user's approval. The partner then signs
   the user in with Sign-In-With-Solana through that wallet (or links it to the
   partner user already signed in), so the partner identity token carries the
-  CC wallet with proof of ownership. The page sends that wallet as
-  `X-CC-Wallet` on every CC call, so `GET /users/info` returns the CC wallet's
-  account; without the header CC acts as the first wallet the token proves.
+  CC wallet with proof of ownership. This page requires the connected Solana
+  wallet to be linked to the current partner user and sends that wallet as
+  `X-CC-Wallet` on every CC API call. Disconnect, logout, unlink and account
+  changes clear the results and cancel pending reads.
   Privy hosts cross-app pages only for EVM, so CC hosts the Solana pages and
   the wallet points at them with `overrideConnectUrl` / `overrideTransactUrl`;
   no Privy dashboard setting is needed. CC's pages serve only sites CC has
   listed: the page's host (https, no port) must be on your PartnerApp's SIWS
   domain list, otherwise the popup answers that the site is not a Collector
-  Crypt partner. Config: `NEXT_PUBLIC_CC_API_URL`
-  picks the CC environment and its cluster (CC production when unset; an API
-  other than CC dev or production goes by `NEXT_PUBLIC_SOLANA_NETWORK`).
+  Crypt partner. `NEXT_PUBLIC_CC_API_URL` picks the CC environment and
+  cluster. The default is CC dev.
   `NEXT_PUBLIC_CC_PRIVY_APP_ID` and `NEXT_PUBLIC_CC_SITE_URL` override that
   environment's app id and site, for a local CC site. Open `/connect-cc?cc=dev` or
   `/connect-cc?cc=prod` to use a whole CC environment (app id, site, API and
@@ -44,7 +44,30 @@ No app secrets are exchanged. No cross-app linking is required for API auth.
   EVM cross-app link as a separate section; it shares only CC's EVM wallet
   and does not authenticate against the CC API.
 
-## Auth flow at a glance
+### Wallet connections and partner access
+
+- **Connect** shares your Solana address. This release of the CC Solana
+  popup supports SIWS sign-in or linking and signing one fixed test memo
+  (`cc partner test`). The demo never submits the memo. Generic messages,
+  sending transactions and real redemption through the CC global connector
+  are unsupported. Use a supported partner wallet on `/` or `/siws` for
+  redemption.
+- **Sign in** signs you into the partner with this wallet. **Link** adds it
+  to the partner user shown on screen. During the SIWS signature request,
+  the demo tells the CC popup which action you chose and, for a link, the
+  partner user ID. This display hint leaves the signed message unchanged.
+- **Disconnect** closes the wallet connection. **Log out** ends the partner
+  session. Both leave the verified wallet on the partner account. The
+  partner can use identity tokens to access CC data, including shipping
+  addresses, without asking for another signature.
+- **Unlink Solana wallet from partner** removes that partner login method.
+  Keep an email, Google login or other external Solana login so you can
+  still sign in. Previously issued tokens may work until they expire.
+- **Settings → Wallet → Partner access** on CC lets you block the partner's
+  Privy API access separately. That control does not end native SIWS
+  sessions or cancel transactions you already signed.
+
+## Auth flow on `/`
 
 ```
 [Partner user]
@@ -82,7 +105,11 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` (or your tunnel URL).
+Open `http://localhost:3000` (or your tunnel URL). The CC wallet popup
+requires a registered HTTPS hostname.
+
+Run `npm test` with Node 24 for local unit tests and
+`./node_modules/.bin/tsc --noEmit --incremental false` for typechecking.
 
 ### Required Privy dashboard settings on the partner app
 
@@ -98,20 +125,19 @@ Open `http://localhost:3000` (or your tunnel URL).
 
 - `NEXT_PUBLIC_PARTNER_PRIVY_APP_ID` — your Privy app ID. CC must register
   this in its `PartnerApp` table before your tokens are accepted.
-- `NEXT_PUBLIC_CC_API_URL` — CC backend URL:
-  `https://dev-api.collectorcrypt.com` for integration testing, or
-  `https://api.collectorcrypt.com` when you're live. It also picks the CC
-  environment, whose cluster Privy signing uses on `/` and `/connect-cc`
-  (see above). Set it: when unset, `/` and `/siws` call dev-api while
-  `/connect-cc` and Privy signing use CC production (mainnet).
-- `NEXT_PUBLIC_SOLANA_NETWORK` — `mainnet` or `devnet` (default). Sets the
-  Helius cluster (NFT list, USDC balance) for `/` and `/siws`, and picks the
-  CC environment when `NEXT_PUBLIC_CC_API_URL` is neither CC dev nor
-  production.
-- `NEXT_PUBLIC_CC_PRIVY_APP_ID`, `NEXT_PUBLIC_CC_SITE_URL` — optional
-  overrides of the CC wallet's app id and site, for a local CC site. They
-  apply on every page, because the wallet is registered for all pages;
-  `?cc=` ignores them.
+- `NEXT_PUBLIC_CC_API_URL` — all routes default to
+  `https://dev-api.collectorcrypt.com` (devnet). Set
+  `https://api.collectorcrypt.com` for production (mainnet). The wallet
+  provider, signing cluster, Helius lookups and default USDC mint follow
+  the selected API.
+- `NEXT_PUBLIC_SOLANA_NETWORK` — `mainnet` or `devnet` (default) for a custom
+  API such as localhost. Known CC API URLs take precedence.
+- `NEXT_PUBLIC_CC_PRIVY_APP_ID`, `NEXT_PUBLIC_CC_SITE_URL` — optional local
+  overrides. Known CC values belonging to the other environment are ignored.
+  Only `/connect-cc` accepts `?cc=dev` or `?cc=prod` to switch the complete
+  preset independently of the redemption pages and ignore overrides.
+- `NEXT_PUBLIC_USDC_MINT` — optional override for the Helius balance lookup.
+  Leave it unset to use CC's mint for the selected cluster.
 
 ## Deploying
 

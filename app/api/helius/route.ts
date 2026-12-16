@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { CONFIGURED_CC } from '../../ccEnvironment';
 import { CC_COLLECTIONS } from '../../helius';
 
 // This route holds the server-only Helius key, so it must not forward client
@@ -16,7 +17,6 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const CACHE_TTL_MS = 15_000;
 // DAS caps a page at 1000; the demo never pages past the first.
 const SEARCH_LIMIT = 1_000;
-const DEFAULT_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const BASE58_PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 // Per-instance, so this is a brake on one client hammering one instance, not a
@@ -90,7 +90,7 @@ function buildCall(body: Record<string, unknown>): RpcCall | string {
 
   if (body.action === 'usdcBalance') {
     // Server-side so the mint is never caller-controlled.
-    const mint = process.env.NEXT_PUBLIC_USDC_MINT ?? DEFAULT_USDC_MINT;
+    const mint = process.env.NEXT_PUBLIC_USDC_MINT || CONFIGURED_CC.usdcMint;
     return {
       method: 'getTokenAccountsByOwner',
       params: [wallet, { mint }, { encoding: 'jsonParsed' }],
@@ -141,10 +141,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: call }, { status: 400 });
   }
 
-  const network =
-    process.env.NEXT_PUBLIC_SOLANA_NETWORK === 'mainnet'
-      ? 'mainnet'
-      : 'devnet';
+  const { network } = CONFIGURED_CC;
 
   const cacheKey = `${network}:${call.method}:${JSON.stringify(call.params)}`;
   const cached = cache.get(cacheKey);
